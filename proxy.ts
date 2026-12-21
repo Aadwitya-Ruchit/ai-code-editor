@@ -1,6 +1,7 @@
 // proxy.ts
 
 import NextAuth from "next-auth";
+import { NextResponse } from "next/server";
 
 import authConfig from "./auth.config";
 import {
@@ -12,7 +13,7 @@ import {
 
 const { auth } = NextAuth(authConfig);
 
-export default auth((req) => {
+export const proxy = auth((req) => {
   const { nextUrl } = req;
   const isLoggedIn = !!req.auth;
 
@@ -27,34 +28,35 @@ export default auth((req) => {
 
   // Allow Auth.js API routes
   if (isApiAuthRoute) {
-    return null;
+    return NextResponse.next();
   }
 
   // Redirect logged-in users away from auth pages
   if (isAuthRoute) {
     if (isLoggedIn) {
-      return Response.redirect(
+      return NextResponse.redirect(
         new URL(DEFAULT_LOGIN_REDIRECT, nextUrl)
       );
     }
 
-    return null;
+    return NextResponse.next();
   }
 
   // Protect private routes
   if (!isLoggedIn && !isPublicRoute) {
-    return Response.redirect(
+    return NextResponse.redirect(
       new URL("/auth/sign-in", nextUrl)
     );
   }
 
-  return null;
+  return NextResponse.next();
 });
+
+export default proxy;
 
 export const config = {
   matcher: [
-    "/((?!.+\\.[\\w]+$|_next).*)",
+    "/((?!api/auth|.+\\.[\\w]+$|_next).*)",
     "/",
-    "/(api|trpc)(.*)",
   ],
 };
