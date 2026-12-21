@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { TemplateFolder } from "../lib/path-to-json";
 import { currentUser } from "@/modules/auth/actions";
 import { logSecurityEvent } from "@/lib/security-logger";
+import { revalidatePath } from "next/cache";
 
 export const getPlaygroundById = async (id: string) => {
   const user = await currentUser();
@@ -26,6 +27,11 @@ export const getPlaygroundById = async (id: string) => {
         title: true,
         template: true,
         userId: true,
+        Starmark: {
+          select: {
+            isMarked: true,
+          },
+        },
         templateFiles: {
           select: {
             content: true,
@@ -104,6 +110,14 @@ export const SaveUpdatedCode = async (
         content: serializedContent,
       },
     });
+
+    await db.playground.update({
+      where: { id: playgroundId },
+      data: { updatedAt: new Date() },
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath("/playgrounds");
 
     return updatedPlayground;
   } catch (error) {

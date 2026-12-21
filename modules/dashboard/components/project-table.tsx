@@ -37,9 +37,13 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import Link from "next/link"
 import { useState } from "react"
-import { MoreHorizontal, Edit3, Trash2, ExternalLink, Copy, Download, Eye } from "lucide-react"
+import { MoreHorizontal, Edit3, Trash2, ExternalLink, Copy, Download, Eye, Star, Search } from "lucide-react"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { filterAndSortPlaygrounds, type PlaygroundSortOption } from "@/lib/playground-filters"
 import { toast } from "sonner"
 import { MarkedToggleButton } from "./marked-toggle"
+import { toggleStarMarked } from "../actions"
+import { cn } from "@/lib/utils"
 
 
 interface ProjectTableProps {
@@ -67,7 +71,17 @@ export default function ProjectTable({
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
   const [editData, setEditData] = useState<EditProjectData>({ title: "", description: "" })
   const [isLoading, setIsLoading] = useState(false)
-  const [favoutrie, setFavourite] = useState(false)
+  const [filter, setFilter] = useState<"all" | "starred">("all")
+  const [search, setSearch] = useState("")
+  const [templateFilter, setTemplateFilter] = useState("ALL")
+  const [sortBy, setSortBy] = useState<PlaygroundSortOption>("updated-desc")
+  const starredCount = projects.filter((p) => p.Starmark?.[0]?.isMarked).length
+  const displayedProjects = filterAndSortPlaygrounds(projects, {
+    filter,
+    search,
+    template: templateFilter,
+    sort: sortBy,
+  })
   
   const handleEditClick = (project: Project) => {
     setSelectedProject(project);
@@ -102,7 +116,22 @@ export default function ProjectTable({
   }
 
   const handleMarkasFavorite = async (project: Project) => {
-   //    Write your logic here
+    const isCurrentlyMarked = project.Starmark?.[0]?.isMarked || false
+    const nextState = !isCurrentlyMarked
+    try {
+      if (onMarkasFavorite) {
+        await onMarkasFavorite(project.id)
+      } else {
+        const res = await toggleStarMarked(project.id, nextState)
+        if (res.success) {
+          toast.success(nextState ? "Added to Favorites" : "Removed from Favorites")
+        } else {
+          toast.error(res.error || "Failed to update favorite status")
+        }
+      }
+    } catch {
+      toast.error("Failed to update favorite status")
+    }
   }
 
   const handleDeleteProject = async () => {
@@ -145,10 +174,69 @@ export default function ProjectTable({
 
   return (
     <>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 w-full">
+        <div className="flex items-center gap-2">
+          <Button
+            variant={filter === "all" ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setFilter("all")}
+            className="text-xs font-medium"
+          >
+            All Projects ({projects.length})
+          </Button>
+          <Button
+            variant={filter === "starred" ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setFilter("starred")}
+            className="text-xs font-medium gap-1.5"
+          >
+            <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
+            Favorites ({starredCount})
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search projects..."
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+          <Select value={templateFilter} onValueChange={setTemplateFilter}>
+            <SelectTrigger className="h-8 w-[130px] text-xs">
+              <SelectValue placeholder="Template" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Templates</SelectItem>
+              <SelectItem value="REACT">React</SelectItem>
+              <SelectItem value="NEXTJS">Next.js</SelectItem>
+              <SelectItem value="EXPRESS">Express</SelectItem>
+              <SelectItem value="VUE">Vue</SelectItem>
+              <SelectItem value="HONO">Hono</SelectItem>
+              <SelectItem value="ANGULAR">Angular</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as PlaygroundSortOption)}>
+            <SelectTrigger className="h-8 w-[150px] text-xs">
+              <SelectValue placeholder="Sort by" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="updated-desc">Recently Updated</SelectItem>
+              <SelectItem value="updated-asc">Oldest Updated</SelectItem>
+              <SelectItem value="created-desc">Newest Created</SelectItem>
+              <SelectItem value="title-asc">Name (A-Z)</SelectItem>
+              <SelectItem value="title-desc">Name (Z-A)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
       <div className="border rounded-lg overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-[40px]"></TableHead>
               <TableHead>Project</TableHead>
               <TableHead>Template</TableHead>
               <TableHead>Created</TableHead>
@@ -157,8 +245,58 @@ export default function ProjectTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {projects.map((project) => (
+            {displayedProjects.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                  {filter === "starred" && !search && templateFilter === "ALL" ? (
+                    <div className="flex flex-col items-center justify-center gap-1">
+                      <Star className="h-6 w-6 text-muted-foreground/40 mb-1" />
+                      <p className="font-medium text-sm">No favorite projects yet</p>
+                      <p className="text-xs text-muted-foreground">Star a project to access it quickly here</p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <p className="text-sm">No matching playgrounds found</p>
+                      {(search || templateFilter !== "ALL" || filter !== "all") && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setFilter("all")
+                            setSearch("")
+                            setTemplateFilter("ALL")
+                          }}
+                        >
+                          Reset filters
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </TableCell>
+              </TableRow>
+            ) : (
+              displayedProjects.map((project) => (
               <TableRow key={project.id}>
+                <TableCell className="w-[40px] pl-4 pr-0">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleMarkasFavorite(project)
+                    }}
+                    className="p-1 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-yellow-400"
+                    title={project.Starmark?.[0]?.isMarked ? "Remove from Favorites" : "Add to Favorites"}
+                    aria-label={project.Starmark?.[0]?.isMarked ? "Remove from Favorites" : "Add to Favorites"}
+                  >
+                    <Star
+                      className={cn(
+                        "h-4 w-4 transition-colors",
+                        project.Starmark?.[0]?.isMarked
+                          ? "fill-yellow-400 text-yellow-400"
+                          : "text-muted-foreground hover:text-yellow-400"
+                      )}
+                    />
+                  </button>
+                </TableCell>
                 <TableCell className="font-medium">
                   <div className="flex flex-col">
                     <Link href={`/playground/${project.id}`} className="hover:underline">
@@ -237,7 +375,7 @@ export default function ProjectTable({
                   </DropdownMenu>
                 </TableCell>
               </TableRow>
-            ))}
+            )))}
           </TableBody>
         </Table>
       </div>

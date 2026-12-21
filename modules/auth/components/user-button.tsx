@@ -10,7 +10,8 @@ import {
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
-import { LogOut, User } from "lucide-react";
+import { LogOut, Settings, User } from "lucide-react";
+import Link from "next/link";
 import LogoutButton from "./logout-button";
 import { useCurrentUser } from "../hooks/use-current-user";
 
@@ -38,6 +39,12 @@ const UserButton = () => {
         </span>
       </DropdownMenuItem>
       <DropdownMenuSeparator/>
+        <DropdownMenuItem asChild>
+          <Link href="/settings">
+            <Settings className="h-4 w-4 mr-2" />
+            Settings
+          </Link>
+        </DropdownMenuItem>
         <LogoutButton>
             <DropdownMenuItem>
                 <LogOut className="h-4 w-4 mr-2"/>

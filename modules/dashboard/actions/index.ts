@@ -18,7 +18,11 @@ export const getAllPlaygroundForUser = async () => {
       },
       include: {
         user: true,
-        Starmark: true,
+        Starmark: {
+          where: {
+            userId: user.id,
+          },
+        },
       },
       orderBy: {
         updatedAt: "desc",
@@ -62,6 +66,8 @@ export const createPlayground = async (data: {
         userId: user.id,
       },
     });
+    revalidatePath("/dashboard");
+    revalidatePath("/playgrounds");
     return playground;
   } catch (error) {
     console.error("Error creating playground:", error);
@@ -111,6 +117,7 @@ export const deleteProjectById = async (id: string) => {
       },
     });
     revalidatePath("/dashboard");
+    revalidatePath("/playgrounds");
     return;
   } catch (error) {
     console.error("Error deleting project:", error);
@@ -169,6 +176,7 @@ export const editProjectById = async (
       },
     });
     revalidatePath("/dashboard");
+    revalidatePath("/playgrounds");
     return;
   } catch (error) {
     console.error("Error editing project:", error);
@@ -226,6 +234,7 @@ export const duplicateProjectById = async (id: string) => {
     });
 
     revalidatePath("/dashboard");
+    revalidatePath("/playgrounds");
     return duplicatedPlayground;
   } catch (error) {
     console.error("Error duplicating project:", error);
@@ -247,8 +256,8 @@ export const toggleStarMarked = async (
   }
 
   // Verify playground exists before creating/deleting star mark
-  const playground = await db.playground.findUnique({
-    where: { id: playgroundId },
+  const playground = await db.playground.findFirst({
+    where: { id: playgroundId, userId: user.id },
   });
 
   if (!playground) {
@@ -283,6 +292,8 @@ export const toggleStarMarked = async (
     }
 
     revalidatePath("/dashboard");
+    revalidatePath("/playgrounds");
+    revalidatePath(`/playground/${playgroundId}`);
     return { success: true, isMarked: isChecked };
   } catch (error) {
     console.error("Error updating star mark:", error);

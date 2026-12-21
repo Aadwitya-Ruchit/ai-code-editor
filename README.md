@@ -17,6 +17,7 @@ With zero local setup, developers can create, edit, run, and debug multi-framewo
 - **💻 Integrated Terminal with xterm.js:** Embedded terminal emulator supporting interactive shell commands, process streaming, ANSI color rendering, search, and dynamic resizing via `@xterm/addon-fit`.
 - **🌐 Live Hot-Reloading Preview:** Automatically detects `server-ready` port events from the running WebContainer and binds live application output into a responsive in-browser `<iframe>`.
 - **🔄 Multi-Layer State Synchronization:** Changes automatically synchronize across the Monaco text buffer, client Zustand state, WebContainer in-memory virtual filesystem, and MongoDB database via Server Actions.
+- **📚 Public Docs, Playgrounds & Settings:** Includes a public `/docs` guide, a dedicated `/playgrounds` management view with search/filter/sort (and top-5 sidebar `Recent` tracking), and a `/settings` page for account, OAuth providers, theme, and browser-persisted Editor/AI preferences.
 - **🛡️ Production-Hardened Security:** Built with Cross-Origin Opener/Embedder policies (COOP/COEP), strict object-level authorization (IDOR defense), bounded request payloads, and sliding-window rate limiting backed by Upstash Redis or local memory.
 
 ---
