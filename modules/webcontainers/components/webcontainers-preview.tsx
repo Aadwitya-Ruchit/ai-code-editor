@@ -17,7 +17,9 @@ interface WebContainerPreviewProps {
   instance: WebContainer | null;
   writeFileSync: (path: string, content: string) => Promise<void>;
   forceResetup?: boolean; // Optional prop to force re-setup
+  playgroundId?: string; // Active playground ID to detect project switching
 }
+
 const WebContainerPreview = ({
   templateData,
   error,
@@ -26,6 +28,7 @@ const WebContainerPreview = ({
   serverUrl,
   writeFileSync,
   forceResetup = false,
+  playgroundId,
 }: WebContainerPreviewProps) => {
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [loadingState, setLoadingState] = useState({
@@ -42,6 +45,27 @@ const WebContainerPreview = ({
   const [isSetupInProgress, setIsSetupInProgress] = useState(false);
 
   const terminalRef = useRef<any>(null);
+  const mountedPlaygroundIdRef = useRef<string | null>(null);
+  const setupRunIdRef = useRef<number>(0);
+
+  // Detect project switches and reset container setup state
+  useEffect(() => {
+    if (playgroundId && mountedPlaygroundIdRef.current && mountedPlaygroundIdRef.current !== playgroundId) {
+      setupRunIdRef.current += 1;
+      setIsSetupComplete(false);
+      setIsSetupInProgress(false);
+      setPreviewUrl("");
+      setCurrentStep(0);
+      setSetupError(null);
+      setLoadingState({
+        transforming: false,
+        mounting: false,
+        installing: false,
+        starting: false,
+        ready: false,
+      });
+    }
+  }, [playgroundId]);
 
   // Reset setup state when forceResetup changes
   useEffect(() => {
@@ -64,9 +88,13 @@ const WebContainerPreview = ({
     async function setupContainer() {
       if (!instance || !templateData || isSetupComplete || isSetupInProgress) return;
 
+      const currentRunId = ++setupRunIdRef.current;
+
       try {
         setIsSetupInProgress(true);
         setSetupError(null);
+
+        const isSameProject = playgroundId && mountedPlaygroundIdRef.current === playgroundId;
 
         // Check if files are already mounted in this instance
         let packageJsonExists = false;
@@ -75,7 +103,7 @@ const WebContainerPreview = ({
           packageJsonExists = true;
         } catch {}
 
-        if (packageJsonExists && !forceResetup) {
+        if (packageJsonExists && isSameProject && !forceResetup) {
           terminalRef.current?.writeToTerminal(
             "🔄 Reconnected to existing WebContainer session...\r\n"
           );
@@ -91,6 +119,21 @@ const WebContainerPreview = ({
           return;
         }
 
+        // If switching from another project, clean existing filesystem first
+        if (packageJsonExists && !isSameProject) {
+          terminalRef.current?.writeToTerminal("\r\n🧹 Switching project: clearing previous filesystem...\r\n");
+          try {
+            const rootEntries = await instance.fs.readdir("/", { withFileTypes: true });
+            for (const entry of rootEntries) {
+              await instance.fs.rm(entry.name, { recursive: true, force: true });
+            }
+          } catch (cleanErr) {
+            console.warn("Could not clean root entries:", cleanErr);
+          }
+        }
+
+        if (currentRunId !== setupRunIdRef.current) return;
+
         // Step 1: Transform template data
         setLoadingState((prev) => ({ ...prev, transforming: true }));
         setCurrentStep(1);
@@ -98,6 +141,9 @@ const WebContainerPreview = ({
 
         const files = transformToWebContainerFormat(templateData);
 
+        if (currentRunId !== setupRunIdRef.current) return;
+
+        // Step 2: Mount files to WebContainer
         setLoadingState((prev) => ({
           ...prev,
           transforming: false,
@@ -105,11 +151,13 @@ const WebContainerPreview = ({
         }));
         setCurrentStep(2);
 
-        // Step 2: Mount files to WebContainer
         terminalRef.current?.writeToTerminal("📁 Mounting files to WebContainer...\r\n");
         await instance.mount(files);
         terminalRef.current?.writeToTerminal("✅ Files mounted successfully\r\n");
 
+        if (currentRunId !== setupRunIdRef.current) return;
+
+        // Step 3: Install dependencies
         setLoadingState((prev) => ({
           ...prev,
           mounting: false,
@@ -117,18 +165,20 @@ const WebContainerPreview = ({
         }));
         setCurrentStep(3);
 
-        // Step 3: Install dependencies
         terminalRef.current?.writeToTerminal("📦 Installing dependencies (npm install)...\r\n");
         const installProcess = await instance.spawn("npm", ["install"]);
         installProcess.output.pipeTo(
           new WritableStream({
             write(data) {
-              terminalRef.current?.writeToTerminal(data);
+              if (currentRunId === setupRunIdRef.current) {
+                terminalRef.current?.writeToTerminal(data);
+              }
             },
           })
         );
 
         const installExitCode = await installProcess.exit;
+        if (currentRunId !== setupRunIdRef.current) return;
         if (installExitCode !== 0) {
           throw new Error(`npm install failed with exit code: ${installExitCode}`);
         }
@@ -143,15 +193,17 @@ const WebContainerPreview = ({
 
         // Step 4: Start development server
         instance.on("server-ready", (port: number, url: string) => {
-          terminalRef.current?.writeToTerminal(`\r\n🌐 Server ready at ${url}\r\n`);
-          setPreviewUrl(url);
-          setLoadingState((prev) => ({
-            ...prev,
-            starting: false,
-            ready: true,
-          }));
-          setIsSetupComplete(true);
-          setIsSetupInProgress(false);
+          if (currentRunId === setupRunIdRef.current) {
+            terminalRef.current?.writeToTerminal(`\r\n🌐 Server ready at ${url}\r\n`);
+            setPreviewUrl(url);
+            setLoadingState((prev) => ({
+              ...prev,
+              starting: false,
+              ready: true,
+            }));
+            setIsSetupComplete(true);
+            setIsSetupInProgress(false);
+          }
         });
 
         // Determine start command from package.json
@@ -173,18 +225,23 @@ const WebContainerPreview = ({
         startProcess.output.pipeTo(
           new WritableStream({
             write(data) {
-              terminalRef.current?.writeToTerminal(data);
+              if (currentRunId === setupRunIdRef.current) {
+                terminalRef.current?.writeToTerminal(data);
+              }
             },
           })
         );
 
         startProcess.exit.then((code) => {
-          if (code !== 0) {
-            terminalRef.current?.writeToTerminal(`\r\n⚠️ Dev server process exited with code: ${code}\r\n`);
+          if (currentRunId === setupRunIdRef.current) {
+            if (code !== 0) {
+              terminalRef.current?.writeToTerminal(`\r\n⚠️ Dev server process exited with code: ${code}\r\n`);
+            }
+            setIsSetupInProgress(false);
           }
-          setIsSetupInProgress(false);
         });
 
+        mountedPlaygroundIdRef.current = playgroundId || null;
       } catch (err) {
         console.error("Error setting up container:", err);
         const errorMessage = err instanceof Error ? err.message : String(err);
@@ -202,7 +259,7 @@ const WebContainerPreview = ({
     }
 
     setupContainer();
-  }, [instance, templateData, isSetupComplete, isSetupInProgress, forceResetup]);
+  }, [instance, templateData, isSetupComplete, isSetupInProgress, forceResetup, playgroundId]);
 
   if (isLoading) {
     return (

@@ -44,3 +44,5 @@ next-env.d.ts
 
 # feature logs
 GITHUB_FEATURE_LOG.md
+
+BUGFIX_CHANGELOG.md

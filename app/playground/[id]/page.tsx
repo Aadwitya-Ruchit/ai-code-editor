@@ -42,9 +42,12 @@ import {
   FolderOpen,
   Save,
   Settings,
+  Star,
   X,
 } from "lucide-react";
 import { useParams } from "next/navigation";
+import { toggleStarMarked } from "@/modules/dashboard/actions";
+import { cn } from "@/lib/utils";
 import React, {
   useCallback,
   useEffect,
@@ -62,6 +65,31 @@ const MainPlaygroundPage = () => {
     usePlayground(id);
 
     const aiSuggestions = useAISuggestions();
+
+  const [isStarred, setIsStarred] = useState(false);
+
+  useEffect(() => {
+    if (playgroundData && (playgroundData as any).Starmark?.[0]?.isMarked !== undefined) {
+      setIsStarred(!!(playgroundData as any).Starmark[0].isMarked);
+    }
+  }, [playgroundData]);
+
+  const handleToggleStar = async () => {
+    const nextState = !isStarred;
+    setIsStarred(nextState);
+    try {
+      const res = await toggleStarMarked(id, nextState);
+      if (res.success) {
+        toast.success(nextState ? "Added to Favorites" : "Removed from Favorites");
+      } else {
+        setIsStarred(!nextState);
+        toast.error(res.error || "Failed to update favorite status");
+      }
+    } catch {
+      setIsStarred(!nextState);
+      toast.error("Failed to update favorite status");
+    }
+  };
 
   const {
     setTemplateData,
@@ -425,9 +453,26 @@ const MainPlaygroundPage = () => {
 
             <div className="flex flex-1 items-center gap-2">
               <div className="flex flex-col flex-1">
-                <h1 className="text-sm font-medium">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-medium">
                   {playgroundData?.title || "Code Playground"}
-                </h1>
+                  </h1>
+                  <button
+                    onClick={handleToggleStar}
+                    className="p-1 rounded hover:bg-muted text-muted-foreground transition-colors"
+                    title={isStarred ? "Remove from Favorites" : "Add to Favorites"}
+                    aria-label={isStarred ? "Remove from Favorites" : "Add to Favorites"}
+                  >
+                    <Star
+                      className={cn(
+                        "h-4 w-4 transition-colors",
+                        isStarred
+                          ? "fill-yellow-400 text-yellow-400"
+                          : "text-muted-foreground hover:text-yellow-400"
+                      )}
+                    />
+                  </button>
+                </div>
                 <p className="text-xs text-muted-foreground">
                   {openFiles.length} File(s) Open
                   {hasUnsavedChanges && " • Unsaved changes"}

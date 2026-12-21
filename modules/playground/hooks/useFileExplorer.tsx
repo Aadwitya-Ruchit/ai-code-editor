@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { toast } from "sonner";
 
 import { TemplateFile, TemplateFolder } from "../lib/path-to-json";
-
 import { generateFileId } from "../lib";
 
 interface OpenFile extends TemplateFile {
@@ -24,7 +23,7 @@ interface FileExplorerState {
   selectedCode: string | null;
   selectedRange: { startLine: number; endLine: number } | null;
 
-  //   Setter Functions
+  // Setter Functions
   setPlaygroundId: (id: string) => void;
   setPlaygroundMetadata: (metadata: { id?: string; title?: string; template?: string }) => void;
   setSelectedCode: (code: string | null, range?: { startLine: number; endLine: number } | null) => void;
@@ -33,13 +32,13 @@ interface FileExplorerState {
   setOpenFiles: (files: OpenFile[]) => void;
   setActiveFileId: (fileId: string | null) => void;
 
-  //   Functions
+  // Functions
   openFile: (file: TemplateFile) => void;
   closeFile: (fileId: string) => void;
   closeAllFiles: () => void;
 
   // File explorer methods
-   handleAddFile: (
+  handleAddFile: (
     newFile: TemplateFile,
     parentPath: string,
     writeFileSync: (filePath: string, content: string) => Promise<void>,
@@ -57,25 +56,32 @@ interface FileExplorerState {
   handleDeleteFile: (
     file: TemplateFile, 
     parentPath: string, 
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
+    saveTemplateData: (data: TemplateFolder) => Promise<void>,
+    instance?: any
   ) => Promise<void>;
+
   handleDeleteFolder: (
     folder: TemplateFolder,
     parentPath: string,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
+    saveTemplateData: (data: TemplateFolder) => Promise<void>,
+    instance?: any
   ) => Promise<void>;
+
   handleRenameFile: (
     file: TemplateFile,
     newFilename: string,
     newExtension: string,
     parentPath: string,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
+    saveTemplateData: (data: TemplateFolder) => Promise<void>,
+    instance?: any
   ) => Promise<void>;
+
   handleRenameFolder: (
     folder: TemplateFolder,
     newFolderName: string,
     parentPath: string,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
+    saveTemplateData: (data: TemplateFolder) => Promise<void>,
+    instance?: any
   ) => Promise<void>;
   
   updateFileContent: (fileId: string, content: string) => void;
@@ -137,34 +143,33 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }));
   },
 
-  closeFile:(fileId)=>{
-    const {openFiles , activeFileId} = get();
-     const newFiles = openFiles.filter((f) => f.id !== fileId);
+  closeFile: (fileId) => {
+    const { openFiles, activeFileId } = get();
+    const newFiles = openFiles.filter((f) => f.id !== fileId);
 
-      // If we're closing the active file, switch to another file or clear active
+    // If we're closing the active file, switch to another file or clear active
     let newActiveFileId = activeFileId;
     let newEditorContent = get().editorContent;
 
-    if(activeFileId === fileId){
-        if(newFiles.length > 0){
-              const lastFile = newFiles[newFiles.length - 1];
+    if (activeFileId === fileId) {
+      if (newFiles.length > 0) {
+        const lastFile = newFiles[newFiles.length - 1];
         newActiveFileId = lastFile.id;
         newEditorContent = lastFile.content;
-        }
-        else{
-            newActiveFileId = null;
-            newEditorContent = "";
-        }
+      } else {
+        newActiveFileId = null;
+        newEditorContent = "";
+      }
     }
 
     set({
-        openFiles:newFiles,
-        activeFileId:newActiveFileId,
-        editorContent:newEditorContent
-    })
-    
+      openFiles: newFiles,
+      activeFileId: newActiveFileId,
+      editorContent: newEditorContent,
+    });
   },
-    closeAllFiles: () => {
+
+  closeAllFiles: () => {
     set({
       openFiles: [],
       activeFileId: null,
@@ -172,8 +177,8 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     });
   },
 
-  handleAddFile:async(newFile , parentPath , writeFileSync , instance , saveTemplateData)=>{
-        const { templateData } = get();
+  handleAddFile: async (newFile, parentPath, writeFileSync, instance, saveTemplateData) => {
+    const { templateData } = get();
     if (!templateData) return;
 
     try {
@@ -212,7 +217,7 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }
   },
 
-    handleAddFolder: async (newFolder, parentPath, instance, saveTemplateData) => {
+  handleAddFolder: async (newFolder, parentPath, instance, saveTemplateData) => {
     const { templateData } = get();
     if (!templateData) return;
 
@@ -250,7 +255,7 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }
   },
 
-    handleDeleteFile: async (file, parentPath, saveTemplateData) => {
+  handleDeleteFile: async (file, parentPath, saveTemplateData, instance) => {
     const { templateData, openFiles } = get();
     if (!templateData) return;
 
@@ -278,12 +283,10 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
       );
 
       // Find and close the file if it's open
-      // Use the same ID generation logic as in openFile
       const fileId = generateFileId(file, templateData);
       const openFile = openFiles.find((f) => f.id === fileId);
       
       if (openFile) {
-        // Close the file using the closeFile method
         get().closeFile(fileId);
       }
 
@@ -291,6 +294,18 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
 
       // Use the passed saveTemplateData function
       await saveTemplateData(updatedTemplateData);
+
+      // Sync with WebContainer filesystem
+      if (instance && instance.fs) {
+        const fileFullName = file.fileExtension ? `${file.filename}.${file.fileExtension}` : file.filename;
+        const filePath = parentPath ? `${parentPath}/${fileFullName}` : fileFullName;
+        try {
+          await instance.fs.rm(filePath, { force: true });
+        } catch (fsErr) {
+          console.warn(`WebContainer rm failed for ${filePath}:`, fsErr);
+        }
+      }
+
       toast.success(`Deleted file: ${file.filename}.${file.fileExtension}`);
     } catch (error) {
       console.error("Error deleting file:", error);
@@ -298,7 +313,7 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }
   },
 
-    handleDeleteFolder: async (folder, parentPath, saveTemplateData) => {
+  handleDeleteFolder: async (folder, parentPath, saveTemplateData, instance) => {
     const { templateData } = get();
     if (!templateData) return;
 
@@ -324,10 +339,9 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
       );
 
       // Close all files in the deleted folder recursively
-      const closeFilesInFolder = (folder: TemplateFolder, currentPath: string = "") => {
-        folder.items.forEach((item) => {
+      const closeFilesInFolder = (f: TemplateFolder, currentPath: string = "") => {
+        f.items.forEach((item) => {
           if ("filename" in item) {
-            // Generate the correct file ID using the same logic as openFile
             const fileId = generateFileId(item, templateData);
             get().closeFile(fileId);
           } else if ("folderName" in item) {
@@ -343,6 +357,17 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
 
       // Use the passed saveTemplateData function
       await saveTemplateData(updatedTemplateData);
+
+      // Sync with WebContainer filesystem
+      if (instance && instance.fs) {
+        const folderPath = parentPath ? `${parentPath}/${folder.folderName}` : folder.folderName;
+        try {
+          await instance.fs.rm(folderPath, { recursive: true, force: true });
+        } catch (fsErr) {
+          console.warn(`WebContainer rm failed for folder ${folderPath}:`, fsErr);
+        }
+      }
+
       toast.success(`Deleted folder: ${folder.folderName}`);
     } catch (error) {
       console.error("Error deleting folder:", error);
@@ -350,12 +375,13 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }
   },
 
-   handleRenameFile: async (
+  handleRenameFile: async (
     file,
     newFilename,
     newExtension,
     parentPath,
-    saveTemplateData
+    saveTemplateData,
+    instance
   ) => {
     const { templateData, openFiles, activeFileId } = get();
     if (!templateData) return;
@@ -417,6 +443,20 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
 
         // Use the passed saveTemplateData function
         await saveTemplateData(updatedTemplateData);
+
+        // Sync with WebContainer filesystem
+        if (instance && instance.fs) {
+          const oldFullName = file.fileExtension ? `${file.filename}.${file.fileExtension}` : file.filename;
+          const newFullName = newExtension ? `${newFilename}.${newExtension}` : newFilename;
+          const oldPath = parentPath ? `${parentPath}/${oldFullName}` : oldFullName;
+          const newPath = parentPath ? `${parentPath}/${newFullName}` : newFullName;
+          try {
+            await instance.fs.rename(oldPath, newPath);
+          } catch (fsErr) {
+            console.warn(`WebContainer rename failed from ${oldPath} to ${newPath}:`, fsErr);
+          }
+        }
+
         toast.success(`Renamed file to: ${newFilename}.${newExtension}`);
       }
     } catch (error) {
@@ -425,8 +465,7 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }
   },
 
-  
-  handleRenameFolder: async (folder, newFolderName, parentPath, saveTemplateData) => {
+  handleRenameFolder: async (folder, newFolderName, parentPath, saveTemplateData, instance) => {
     const { templateData } = get();
     if (!templateData) return;
 
@@ -461,6 +500,18 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
 
         // Use the passed saveTemplateData function
         await saveTemplateData(updatedTemplateData);
+
+        // Sync with WebContainer filesystem
+        if (instance && instance.fs) {
+          const oldPath = parentPath ? `${parentPath}/${folder.folderName}` : folder.folderName;
+          const newPath = parentPath ? `${parentPath}/${newFolderName}` : newFolderName;
+          try {
+            await instance.fs.rename(oldPath, newPath);
+          } catch (fsErr) {
+            console.warn(`WebContainer rename failed from ${oldPath} to ${newPath}:`, fsErr);
+          }
+        }
+
         toast.success(`Renamed folder to: ${newFolderName}`);
       }
     } catch (error) {
@@ -469,7 +520,7 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
     }
   },
 
- updateFileContent: (fileId, content) => {
+  updateFileContent: (fileId, content) => {
     set((state) => ({
       openFiles: state.openFiles.map((file) =>
         file.id === fileId
@@ -484,5 +535,4 @@ export const useFileExplorer = create<FileExplorerState>((set, get) => ({
         fileId === state.activeFileId ? content : state.editorContent,
     }));
   },
-
 }));
